@@ -18,13 +18,19 @@ import urllib
 from tensorflow.keras.preprocessing.text import Tokenizer
 from tensorflow.keras.preprocessing.sequence import pad_sequences
 
+# Custom Callback
+class myCallback(tf.keras.callbacks.Callback):
+    def on_epoch_end(self, epoch, logs={}):
+        # Set target at 77.5% (0.775) to be safely above the 75% threshold
+        if(logs.get('accuracy') > 0.775 and logs.get('val_accuracy') > 0.775):
+            print("\nTarget accuracy > 77.5% reached! Stopping training...")
+            self.model.stop_training = True
 
 def solution_C4():
     data_url = 'https://github.com/dicodingacademy/assets/raw/main/Simulation/machine_learning/sarcasm.json'
     urllib.request.urlretrieve(data_url, 'sarcasm.json')
 
     # DO NOT CHANGE THIS CODE
-    # Make sure you used all of these parameters or test may fail
     vocab_size = 1000
     embedding_dim = 16
     max_length = 120
@@ -35,15 +41,60 @@ def solution_C4():
 
     sentences = []
     labels = []
+    
     # YOUR CODE HERE
+    # 1. Parsing data JSON
+    with open('sarcasm.json', 'r') as f:
+        datastore = json.load(f)
 
-    # Fit your tokenizer with training data
-    tokenizer =  # YOUR CODE HERE
+    for item in datastore:
+        sentences.append(item['headline'])
+        labels.append(item['is_sarcastic'])
+
+    # 2. Split data based on training_size
+    training_sentences = sentences[0:training_size]
+    testing_sentences = sentences[training_size:]
+    training_labels = labels[0:training_size]
+    testing_labels = labels[training_size:]
+
+    # 3. Fit your tokenizer with training data
+    tokenizer = Tokenizer(num_words=vocab_size, oov_token=oov_tok)
+    tokenizer.fit_on_texts(training_sentences)
+
+    # 4. Tokenize and pad
+    training_sequences = tokenizer.texts_to_sequences(training_sentences)
+    training_padded = pad_sequences(training_sequences, maxlen=max_length, padding=padding_type, truncating=trunc_type)
+
+    testing_sequences = tokenizer.texts_to_sequences(testing_sentences)
+    testing_padded = pad_sequences(testing_sequences, maxlen=max_length, padding=padding_type, truncating=trunc_type)
+
+    # 5. Convert label lists to Numpy arrays (required for TF 2.x)
+    training_labels = np.array(training_labels)
+    testing_labels = np.array(testing_labels)
 
     model = tf.keras.Sequential([
-        # YOUR CODE HERE. DO not change the last layer or test may fail
+        # YOUR CODE HERE. 
+        tf.keras.layers.Embedding(vocab_size, embedding_dim, input_length=max_length),
+        tf.keras.layers.GlobalAveragePooling1D(),
+        tf.keras.layers.Dense(24, activation='relu'),
+        # DO not change the last layer or test may fail
         tf.keras.layers.Dense(1, activation='sigmoid')
     ])
+
+    model.compile(loss='binary_crossentropy', optimizer='adam', metrics=['accuracy'])
+    
+    # Initialize callback
+    callbacks = myCallback()
+
+    model.fit(
+        training_padded,
+        training_labels,
+        epochs=30, 
+        validation_data=(testing_padded, testing_labels),
+        callbacks=[callbacks],
+        verbose=1
+    )
+    
     return model
 
 
