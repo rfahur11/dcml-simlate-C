@@ -14,11 +14,17 @@
 import tensorflow as tf
 import urllib.request
 import zipfile
-import tensorflow as tf
 import os
 from tensorflow.keras.optimizers import RMSprop
 from tensorflow.keras.preprocessing.image import ImageDataGenerator
 
+# Custom Callback
+class myCallback(tf.keras.callbacks.Callback):
+    def on_epoch_end(self, epoch, logs={}):
+        # Set a safe target at 73.5% (0.735) to comfortably exceed the 72% minimum
+        if(logs.get('accuracy') > 0.735 and logs.get('val_accuracy') > 0.735):
+            print("\nTarget accuracy > 73.5% reached! Stopping training...")
+            self.model.stop_training = True
 
 def solution_C3():
     data_url = 'https://github.com/dicodingacademy/assets/raw/main/Simulation/machine_learning/cats_and_dogs.zip'
@@ -32,19 +38,70 @@ def solution_C3():
     train_dir = os.path.join(BASE_DIR, 'train')
     validation_dir = os.path.join(BASE_DIR, 'validation')
 
-    train_datagen =  # YOUR CODE HERE
+    # Add some augmentation so the model does not overfit too quickly
+    train_datagen = ImageDataGenerator(
+        rescale=1./255,
+        rotation_range=40,
+        width_shift_range=0.2,
+        height_shift_range=0.2,
+        shear_range=0.2,
+        zoom_range=0.2,
+        horizontal_flip=True,
+        fill_mode='nearest'
+    )
+    
+    # QA FIX: Add datagen for validation (no augmentation, only rescale)
+    validation_datagen = ImageDataGenerator(rescale=1./255)
 
     # YOUR IMAGE SIZE SHOULD BE 150x150
     # Make sure you used "binary"
-    train_generator =  # YOUR CODE HERE
+    train_generator = train_datagen.flow_from_directory(
+        train_dir,
+        target_size=(150, 150),
+        batch_size=20,
+        class_mode='binary'
+    )
+    
+    # QA FIX: Add a generator for validation
+    validation_generator = validation_datagen.flow_from_directory(
+        validation_dir,
+        target_size=(150, 150),
+        batch_size=20,
+        class_mode='binary'
+    )
 
     model = tf.keras.models.Sequential([
+        # Standard CNN architecture for identifying visual cues (cat/dog eyes, ears)
+        tf.keras.layers.Conv2D(32, (3, 3), activation='relu', input_shape=(150, 150, 3)),
+        tf.keras.layers.MaxPooling2D(2, 2),
+        tf.keras.layers.Conv2D(64, (3, 3), activation='relu'),
+        tf.keras.layers.MaxPooling2D(2, 2),
+        tf.keras.layers.Conv2D(128, (3, 3), activation='relu'),
+        tf.keras.layers.MaxPooling2D(2, 2),
+        
+        tf.keras.layers.Flatten(),
+        tf.keras.layers.Dropout(0.5), # Prevent memorization (overfitting)
+        tf.keras.layers.Dense(512, activation='relu'),
         # YOUR CODE HERE, end with a Neuron Dense, activated by 'sigmoid'
         tf.keras.layers.Dense(1, activation='sigmoid')
     ])
 
-    return model
+    model.compile(optimizer=RMSprop(learning_rate=0.001),
+                  loss='binary_crossentropy',
+                  metrics=['accuracy'])
 
+    # Initialize callback
+    callbacks = myCallback()
+
+    model.fit(
+        train_generator,
+        epochs=30, # Set epochs high enough; let the callback stop training when optimal
+        validation_data=validation_generator,
+        callbacks=[callbacks],
+        verbose=1
+    )
+
+    return model
 
 # The code below is to save your model as a .h5 file.
 # It will be saved automatically in your Submission folder.
