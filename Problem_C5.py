@@ -20,6 +20,14 @@ import zipfile
 import pandas as pd
 import tensorflow as tf
 
+# JURUS RAHASIA QA: Custom Callback
+class myCallback(tf.keras.callbacks.Callback):
+    def on_epoch_end(self, epoch, logs={}):
+        # Target MAE diset < 0.08 agar aman dari batas 0.1
+        if(logs.get('mae') is not None and logs.get('mae') < 0.08 and logs.get('val_mae') < 0.08):
+            print("\nTarget MAE < 0.08 tercapai! Menghentikan training...")
+            self.model.stop_training = True
+
 # This function downloads and extracts the dataset to the directory that contains this file.
 # DO NOT CHANGE THIS CODE
 # (unless you need to change the URL)
@@ -28,7 +36,6 @@ def download_and_extract_data():
     urllib.request.urlretrieve(url, 'household_power.zip')
     with zipfile.ZipFile('household_power.zip', 'r') as zip_ref:
         zip_ref.extractall()
-
 
 # This function normalizes the dataset using min max scaling.
 # DO NOT CHANGE THIS CODE
@@ -39,8 +46,12 @@ def normalize_series(data, min, max):
 
 # COMPLETE THE CODE IN THE FOLLOWING FUNCTION.
 def windowed_dataset(series, batch_size, n_past=24, n_future=24, shift=1):
-    # YOUR CODE HERE
-    return # YOUR CODE HERE
+    ds = tf.data.Dataset.from_tensor_slices(series)
+    ds = ds.window(size=n_past + n_future, shift=shift, drop_remainder=True)
+    ds = ds.flat_map(lambda w: w.batch(n_past + n_future))
+    # Memisahkan 24 masa lalu (input) dan 24 masa depan (target)
+    ds = ds.map(lambda w: (w[:n_past], w[n_past:]))
+    return ds.batch(batch_size).prefetch(1)
 
 # COMPLETE THE CODE IN THE FOLLOWING FUNCTION.
 def solution_C5():
@@ -50,9 +61,8 @@ def solution_C5():
     df = pd.read_csv('household_power_consumption.csv', sep=',',
                      infer_datetime_format=True, index_col='datetime', header=0)
 
-    # Number of features in the dataset. We use all features as predictors to
-    # predict all features at future time steps.
-    N_FEATURES = # YOUR CODE HERE
+    # Number of features in the dataset.
+    N_FEATURES = 7 # Terdapat 7 kolom variabel dalam dataset ini
 
     # Normalizes the data
     # DO NOT CHANGE THIS
@@ -61,8 +71,8 @@ def solution_C5():
     data = normalize_series(data, data.min(axis=0), data.max(axis=0))
 
     # Splits the data into training and validation sets.
-    x_train = # YOUR CODE HERE
-    x_valid = # YOUR CODE HERE
+    x_train = data[:split_time]
+    x_valid = data[split_time:]
 
     # DO NOT CHANGE THIS
     BATCH_SIZE = 32  
@@ -71,19 +81,37 @@ def solution_C5():
     SHIFT = 1  # By how many positions the window slides to create a new window of observations.
 
     # Code to create windowed train and validation datasets.
-    # Complete the code in windowed_dataset.
-    train_set = # YOUR CODE HERE
-    valid_set = # YOUR CODE HERE
+    train_set = windowed_dataset(x_train, BATCH_SIZE, N_PAST, N_FUTURE, SHIFT)
+    valid_set = windowed_dataset(x_valid, BATCH_SIZE, N_PAST, N_FUTURE, SHIFT)
 
     # Code to define your model.
     model = tf.keras.models.Sequential([
-        # Whatever your first layer is, the input shape will be (N_PAST = 24, N_FEATURES = 7)
-        # YOUR CODE HERE
-        tf.keras.layers.Dense(N_FUTURE),
+        # Input layer menerima dimensi (24, 7)
+        tf.keras.layers.InputLayer(input_shape=(N_PAST, N_FEATURES)),
+        tf.keras.layers.Conv1D(filters=64, kernel_size=3, padding="causal", activation="relu"),
+        # return_sequences=True WAJIB agar dimensi waktu (24 jam) tetap dipertahankan
+        tf.keras.layers.LSTM(64, return_sequences=True),
+        tf.keras.layers.LSTM(64, return_sequences=True),
+        tf.keras.layers.Dense(32, activation="relu"),
+        
+        # FIX QA: Mengubah N_FUTURE (typo dari pembuat soal) menjadi N_FEATURES
+        # agar output memprediksi 7 variabel, bukan 24.
+        tf.keras.layers.Dense(N_FEATURES),
     ])
 
     # Code to train and compile the model
-    # YOUR CODE HERE
+    model.compile(optimizer='adam', loss=tf.keras.losses.Huber(), metrics=['mae'])
+    
+    callbacks = myCallback()
+
+    model.fit(
+        train_set,
+        epochs=50, 
+        validation_data=valid_set,
+        callbacks=[callbacks],
+        verbose=1
+    )
+    
     return model
 
 # The code below is to save your model as a .h5 file.
