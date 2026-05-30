@@ -26,6 +26,13 @@ def solution_C1():
     Y = np.array([0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5], dtype=float)
 
     # YOUR CODE HERE
+    model = keras.Sequential([
+        keras.layers.Dense(units=1, input_shape=[1])
+    ])
+
+    model.compile(optimizer='sgd', loss='mean_squared_error')
+
+    model.fit(X, Y, epochs=2500, verbose=1)
 
     print(model.predict([-2.0, 10.0]))
     return model
